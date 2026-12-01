@@ -1,0 +1,8 @@
+{
+  "name": "cart-blanche",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@upstash/redis": "^1.41.1"
+  }
+}
