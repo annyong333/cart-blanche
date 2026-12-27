@@ -122,9 +122,12 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .pill.ready{background:var(--mint);color:var(--night)}
 .pill.one{background:var(--yolk);color:var(--night)}
 .pill.far{background:var(--plum2);color:var(--muted)}
+.pill.soft{background:rgba(69,227,181,.18);color:var(--mint);border:1px dashed var(--mint)}
 .dings{font-size:.84rem;color:var(--muted);line-height:1.5}
 .dings .miss{color:var(--coral);text-decoration:line-through;text-decoration-thickness:2px}
 .dings .opt{opacity:.6}
+.dings .soft{color:var(--mint);font-style:italic}
+.bsub .untagged{font-style:italic;color:var(--dim)}
 .choice{display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(120deg,var(--coral),var(--tang));color:var(--night);border-radius:20px;padding:14px 16px;margin-top:14px;border:none;width:100%;text-align:left;box-shadow:0 5px 0 rgba(0,0,0,.35)}
 .choice b{font-family:var(--display);font-weight:400;font-size:1.3rem;display:block}
 .choice span{font-size:.86rem;font-weight:600}
@@ -188,12 +191,14 @@ textarea.inp{min-height:64px;resize:vertical}
 .status{border-radius:14px;padding:10px 12px;margin-top:12px;font-weight:700;font-size:.92rem}
 .status.ready{background:rgba(69,227,181,.16);color:var(--mint)}
 .status.miss{background:rgba(255,95,126,.14);color:var(--coral)}
+.status.soft{background:rgba(255,212,71,.14);color:var(--yolk)}
 .ings{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column}
 .ings li{display:grid;grid-template-columns:22px 92px 1fr;gap:8px;align-items:baseline;padding:8px 0;border-bottom:1px dashed var(--line)}
 .ings .amt{font-family:var(--mono);font-size:.92rem;color:var(--yolk);font-variant-numeric:tabular-nums}
 .ings .mk{font-size:.9rem}
 .ings .mk.y{color:var(--mint)}
 .ings .mk.n{color:var(--coral)}
+.ings .mk.q{color:var(--yolk)}
 .ings .nm small{color:var(--dim);font-size:.78rem}
 .ings li.n .nm{color:var(--coral)}
 .how{margin:14px 0 0;line-height:1.55;max-width:60ch}
@@ -556,6 +561,13 @@ const BRANDS = [
 ].map(([w,t])=>[new RegExp('(^|[^a-zà-ÿ])'+(/s\?$/.test(w) ? w : w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'))+'($|[^a-zà-ÿ])','i'),t]).filter(([,t])=>ING[t]);
 function guessTag(name){ for(const [re,t] of BRANDS) if(re.test(name)) return t; return null; }
 
+// Things most kitchens and bars have without anyone bothering to log them.
+// A drink missing only these still counts as pourable; the card just says what to grab.
+const STAPLES = ['lime','lemon','orange','grapefruit','mint','egg','coffee',
+  'soda','tonic','ginger-beer','ginger-ale','cola','oj','cranberry','pineapple',
+  'simple','honey','agave','sugar','salt','hot-sauce','worcestershire',
+  'angostura','orange-bitters','peychauds'];
+
 const GLASS = {rocks:'a rocks glass',coupe:'a chilled coupe',highball:'a highball glass',collins:'a collins glass',wine:'a wine glass',flute:'a flute',mug:'a mug',julep:'a julep cup',copa:'a footed glass',goblet:'a large goblet',tiki:'a tiki mug'};
 const STYLES = {stirred:'Stirred & boozy',sour:'Sours',highball:'Highballs',bubbly:'Bubbly & wine',tiki:'Tiki-ish',bitter:'Bitter & Italian',creamy:'Creamy & coffee'};
 
@@ -568,8 +580,8 @@ function mkRecipe(t){
 const BUILTIN = IBA.map(mkRecipe).concat(EXTRA.map(mkRecipe));
 
 /* ============================== STATE ============================== */
-const COLS = ['bottles','pantry','shopping','myrecipes','log'];
-const S = {bottles:{},pantry:{},shopping:{},myrecipes:{},log:{}};
+const COLS = ['bottles','pantry','shopping','myrecipes','log','prefs'];
+const S = {bottles:{},pantry:{},shopping:{},myrecipes:{},log:{},prefs:{}};
 let db=null, mode='loading', sample=null, canSee=false, gotBottles=false;
 const ui = load('cb.ui', {tab:'cart', units:'oz', serv:1, cartQ:'', outOnly:false, kindF:'all', dseg:'ready', dstyle:'all', dQ:''});
 if(['cart','drinks','list'].includes(location.hash.slice(1))) ui.tab = location.hash.slice(1);
@@ -629,15 +641,55 @@ function noSeeHTML(){
 }
 
 /* ============================== LOGIC ============================== */
-const ingName = t => ING[t] ? ING[t].n : t;
+const ingName = t => ING[t] ? ING[t].n : (t || '');
 const lineName = t => ING[t] ? (ING[t].rn || ING[t].n.toLowerCase().replace(/\s*\(.*\)$/,'')) : t;
 const kindOf = t => ING[t] ? ING[t].k : null;
+// bottles that aren't on the ingredient list keep their own kind and a short description
+const bKind = b => { const k = kindOf(b.tag) || b.kind; return BOTTLE_KINDS.includes(k) ? k : 'spirit'; };
+const bWhat = b => b.tag ? ingName(b.tag) : b.pending ? 'Figuring out what this is…' : (b.what || 'Not on the list');
+const staplesOff = () => new Set(((S.prefs.staples||{}).off)||[]);
+const isStaple = t => STAPLES.includes(t) && !staplesOff().has(t);
 const isPantry = t => { const k = kindOf(t); return !!(k && KINDS[k].pantry); };
 const isOut = b => b.out === true || b.level === 0;
 const allRecipes = () => BUILTIN.concat(Object.entries(S.myrecipes).map(([id,r])=>({...r, id:'my-'+id, _doc:id, custom:true, iba:null, ings:(r.ings||[]).map(i=>({label:'',...i}))})));
 
 let memo={};
-function bump(){ memo={}; scheduleRender(); }
+function bump(){ memo={}; scheduleRender(); kickPending(); }
+
+/* bottles you described: Claude on the PC works out what they are, in the background */
+const idTried = new Set();
+function kickPending(){
+  if(!gotBottles) return;
+  Object.entries(S.bottles).forEach(([id,b]) => { if(b.pending && !idTried.has(id)){ idTried.add(id); identify(id); } });
+}
+async function identify(id){
+  await sampleReady;
+  const b = S.bottles[id]; if(!b || !b.pending || !sample) return;
+  const ids = Object.values(ING).filter(i=>KINDS[i.k].bottle).map(i=>`${i.id} = ${i.n}`).join('\n');
+  const prompt = `A home bartender added a bottle to their bar-cart app that doesn't fit the app's ingredient list cleanly.
+Name on the label: "${b.name}"
+What they said about it: "${b.desc || '(nothing)'}"
+Work out what this bottle actually is, using what you know about spirits, liqueurs and brands.
+Reply with only JSON: {"name":"...","what":"...","kind":"...","tag":null}
+- "name": brand and expression, cleaned up. Keep theirs if it is already right.
+- "what": a short plain description, 2 to 6 words, e.g. "Italian bergamot liqueur", "Turkish anise spirit".
+- "kind": one of spirit, liqueur, wine, bitters.
+- "tag": an id from this list ONLY if the bottle is that thing, or can genuinely stand in for it in classic cocktail recipes without changing the drink much. Be strict: if a bartender would raise an eyebrow at the swap, use null.
+${ids}`;
+  try{
+    const r = await sample.json(prompt);
+    const cur = S.bottles[id]; if(!cur || !cur.pending) return;
+    const tag = r && ING[r.tag] && KINDS[ING[r.tag].k].bottle ? r.tag : '';
+    const what = String((r && r.what) || '').trim().slice(0,60) || 'Something not on the list';
+    const kind = r && BOTTLE_KINDS.includes(r.kind) ? r.kind : (cur.kind || 'spirit');
+    const name = String((r && r.name) || '').trim().slice(0,80) || cur.name;
+    put('bottles', id, {...cur, name, tag, what, kind, pending:false});
+    toast(tag ? `${name}: ${what}. Counts as ${ingName(tag).toLowerCase()} in recipes.` : `${name}: ${what}. It's in the cart, but no recipes call for it.`);
+  }catch(e){
+    if(e && e.code==='pc_offline') toast("Claude will work out your described bottles once your PC is on.");
+    // stays pending; tried again next time the app opens
+  }
+}
 function haveSet(){
   if(memo.have) return memo.have;
   const h = new Set();
@@ -650,18 +702,21 @@ function status(r){
   if(memo.st[r.id]) return memo.st[r.id];
   const h = haveSet(); const missing = []; const seen = new Set();
   r.ings.forEach(i => { const key = i.tags.join('|'); if(!i.opt && !i.tags.some(t=>h.has(t)) && !seen.has(key)){ seen.add(key); missing.push(i.tags); } });
-  return memo.st[r.id] = {missing, ready: missing.length===0};
+  // split the gaps: bottles you'd have to buy, and everyday staples you probably have anyway
+  const staples = missing.filter(g => g.some(isStaple)), bottles = missing.filter(g => !g.some(isStaple));
+  return memo.st[r.id] = {missing, bottles, staples, ready: missing.length===0, pourable: bottles.length===0};
 }
 function unlocks(){
   if(memo.un) return memo.un;
   const m = {};
   allRecipes().forEach(r => {
     const s = status(r);
-    if(s.missing.length===1) s.missing[0].forEach(t => { (m[t] = m[t] || []).push(r.name); });
+    if(s.bottles.length===1) s.bottles[0].forEach(t => { (m[t] = m[t] || []).push(r.name); });
   });
   return memo.un = Object.entries(m).map(([t,names])=>({t,names})).sort((a,b)=>b.names.length-a.names.length || ingName(a.t).localeCompare(ingName(b.t)));
 }
-function readyCount(){ return allRecipes().filter(r=>status(r).ready).length; }
+const stapleText = s => s.staples.map(g => lineName(g.find(isStaple))).join(', ');
+function readyCount(){ return allRecipes().filter(r=>status(r).pourable).length; }
 function outBottles(){ return Object.entries(S.bottles).filter(([,b])=>isOut(b)); }
 function onList(tag, name){ return Object.values(S.shopping).some(s => !s.done && ((tag && s.tag===tag) || (!tag && s.name.toLowerCase()===String(name).toLowerCase()))); }
 function addToList(tag, name, why){
@@ -743,7 +798,7 @@ function glyph(kind, full){
     <path d="${d}" fill="none" stroke="var(--cream)" stroke-width="2" stroke-linejoin="round"/></svg>`;
 }
 function bottleVisual(b, big){
-  const k = kindOf(b.tag) || 'spirit';
+  const k = bKind(b);
   if(b.photo) return big ? `<img class="bigph" src="${esc(b.photo)}" alt="">` : `<img class="thumb" src="${esc(b.photo)}" alt="">`;
   return glyph(k, !isOut(b));
 }
@@ -784,7 +839,7 @@ function renderCart(){
         <button class="btn ghost" data-act="snap">Scan your bottles</button>
       </div></div>` : '';
 
-  const kinds = ['all', ...BOTTLE_KINDS.filter(k => bottles.some(([,b])=>(kindOf(b.tag)||'spirit')===k))];
+  const kinds = ['all', ...BOTTLE_KINDS.filter(k => bottles.some(([,b])=>bKind(b)===k))];
   $('#cartChips').innerHTML = kinds.map(k=>`<button class="chip" data-act="kindf" data-k="${k}" aria-pressed="${ui.kindF===k}">${k==='all'?'Everything':KINDS[k].label}</button>`).join('')
     + `<button class="chip" data-act="toggle-outonly" aria-pressed="${ui.outOnly}">Ran out</button>`;
 
@@ -792,15 +847,15 @@ function renderCart(){
   let html = '';
   BOTTLE_KINDS.forEach(k => {
     if(ui.kindF!=='all' && ui.kindF!==k) return;
-    const rows = bottles.filter(([,b]) => (kindOf(b.tag)||'spirit')===k)
-      .filter(([,b]) => !q || (b.name+' '+ingName(b.tag)).toLowerCase().includes(q))
+    const rows = bottles.filter(([,b]) => bKind(b)===k)
+      .filter(([,b]) => !q || (b.name+' '+bWhat(b)).toLowerCase().includes(q))
       .filter(([,b]) => !ui.outOnly || isOut(b))
       .sort((a,b)=> isOut(a[1]) - isOut(b[1]) || a[1].name.localeCompare(b[1].name));
     if(!rows.length) return;
     html += `<h2 class="h2">${KINDS[k].label} <small>${rows.length}</small></h2><div class="blist">`;
     rows.forEach(([id,b]) => {
       const out = isOut(b);
-      const sub = (b.name.toLowerCase()!==ingName(b.tag).toLowerCase() ? `<span>${esc(ingName(b.tag))}</span>` : '') + perishBadge(b);
+      const sub = (b.name.toLowerCase()!==bWhat(b).toLowerCase() ? `<span class="${b.tag?'':'untagged'}">${esc(bWhat(b))}</span>` : '') + perishBadge(b);
       html += `<div class="brow ${out?'dead':''}">
         <button class="bglyph" data-act="open-bottle" data-id="${id}" aria-label="Open ${esc(b.name)}">${bottleVisual(b)}</button>
         <div class="bmid"><button class="bname" data-act="open-bottle" data-id="${id}">${esc(b.name)}</button>
@@ -823,9 +878,11 @@ function drinkCard(r){
   const seen = new Set();
   const ings = r.ings.filter(i => { const k = i.tags.join('|'); if(seen.has(k)) return false; seen.add(k); return true; }).map(i => {
     const ok = i.tags.some(t=>h.has(t));
-    return `<span class="${i.opt?'opt':ok?'':'miss'}">${esc(i.tags.map(ingName).join(' / '))}</span>`;
+    return `<span class="${i.opt?'opt':ok?'':i.tags.some(isStaple)?'soft':'miss'}">${esc(i.tags.map(ingName).join(' / '))}</span>`;
   }).join(' · ');
-  const pill = s.ready ? `<span class="pill ready">Pour it</span>` : s.missing.length===1 ? `<span class="pill one">Need ${esc(s.missing[0].map(ingName).join(' or '))}</span>` : `<span class="pill far">Need ${s.missing.length}</span>`;
+  const pill = s.ready ? `<span class="pill ready">Pour it</span>`
+    : s.pourable ? `<span class="pill soft">Grab ${esc(lineName(s.staples[0].find(isStaple)))}${s.staples.length>1?` +${s.staples.length-1}`:""}</span>`
+    : s.bottles.length===1 ? `<span class="pill one">Need ${esc(s.bottles[0].map(ingName).join(' or '))}</span>` : `<span class="pill far">Need ${s.bottles.length}</span>`;
   return `<button class="dcard" data-act="open-recipe" data-rid="${esc(r.id)}">
     <div class="dtop"><span class="dname">${lg.fav?'<span class="star">★</span> ':''}${esc(r.name)}${r.custom?' <span class="badge">yours</span>':''}${r.iba?' <span class="badge">IBA</span>':''}</span>${pill}</div>
     <div class="dings">${ings}</div>
@@ -835,8 +892,8 @@ function filteredDrinks(seg){
   const q = ui.dQ.trim().toLowerCase();
   return allRecipes().filter(r => {
     const s = status(r);
-    if(seg==='ready' && !s.ready) return false;
-    if(seg==='one' && s.missing.length!==1) return false;
+    if(seg==='ready' && !s.pourable) return false;
+    if(seg==='one' && s.bottles.length!==1) return false;
     if(ui.dstyle==='favs' && !(S.log[r.id]||{}).fav) return false;
     if(ui.dstyle==='iba' && !r.iba) return false;
     if(!['all','favs','iba'].includes(ui.dstyle) && r.style!==ui.dstyle) return false;
@@ -844,12 +901,13 @@ function filteredDrinks(seg){
     return true;
   }).sort((a,b) => {
     const la = S.log[a.id]||{}, lb = S.log[b.id]||{};
-    return (!!lb.fav - !!la.fav) || status(a).missing.length - status(b).missing.length || (lb.made||0)-(la.made||0) || a.name.localeCompare(b.name);
+    const sa = status(a), sb = status(b);
+    return (!!lb.fav - !!la.fav) || sa.bottles.length - sb.bottles.length || sa.staples.length - sb.staples.length || (lb.made||0)-(la.made||0) || a.name.localeCompare(b.name);
   });
 }
 function renderDrinks(){
   const all = allRecipes();
-  const nReady = all.filter(r=>status(r).ready).length, nOne = all.filter(r=>status(r).missing.length===1).length;
+  const nReady = all.filter(r=>status(r).pourable).length, nOne = all.filter(r=>status(r).bottles.length===1).length;
   if(ui.dseg==='ready' && nReady===0 && Object.keys(S.bottles).length===0) ui.dseg='all';
   $('#drinkSeg').innerHTML = [['ready','Ready',nReady],['one','1 away',nOne],['all','Everything',all.length]]
     .map(([k,l,n])=>`<button data-act="dseg" data-k="${k}" aria-pressed="${ui.dseg===k}">${l} <b>${n}</b></button>`).join('');
@@ -859,7 +917,7 @@ function renderDrinks(){
   $('#drinkUnlock').innerHTML = ui.dseg==='one' ? unlockPanel(4, 'One bottle, more drinks') : '';
   const list = filteredDrinks(ui.dseg);
   $('#drinkList').innerHTML = list.length ? `<div class="dlist">${list.map(drinkCard).join('')}</div>` :
-    `<div class="empty"><h3>${ui.dseg==='ready' ? 'Dry as a bone.' : 'Nothing here.'}</h3><p>${ui.dseg==='ready' ? "Nothing's fully pourable yet. Check \"1 away\" to see what a single bottle or a lime would unlock." : 'Try a different filter or search.'}</p></div>`;
+    `<div class="empty"><h3>${ui.dseg==='ready' ? 'Dry as a bone.' : 'Nothing here.'}</h3><p>${ui.dseg==='ready' ? "Nothing's fully pourable yet. Check \"1 away\" to see what a single bottle would unlock." : 'Try a different filter or search.'}</p></div>`;
 }
 function unlockPanel(n, title){
   const u = unlocks().slice(0, n);
@@ -895,7 +953,7 @@ function renderList(){
 
   const outs = outBottles().filter(([,b])=>!onList(b.tag, b.name));
   $('#listLow').innerHTML = outs.length ? `<h2 class="h2">Ran out</h2><div class="slist">` + outs.map(([id,b]) => `
-    <div class="srow"><span style="width:28px"></span><div style="min-width:0"><div class="sname">${esc(b.name)}</div><div class="swhy">${esc(ingName(b.tag))}</div></div>
+    <div class="srow"><span style="width:28px"></span><div style="min-width:0"><div class="sname">${esc(b.name)}</div><div class="swhy">${esc(bWhat(b))}</div></div>
     <button class="btn small" data-act="list-bottle" data-id="${id}">+ List</button></div>`).join('') + '</div>' : '';
   $('#listUnlock').innerHTML = unlockPanel(6, 'Biggest bang for your buck');
 }
@@ -912,7 +970,7 @@ const head = (title, meta) => `<div class="shead"><div style="min-width:0"><h2 c
 
 function tagOptions(sel, includePantry){
   const kinds = includePantry ? [...BOTTLE_KINDS, ...PANTRY_KINDS] : BOTTLE_KINDS;
-  return kinds.map(k => `<optgroup label="${KINDS[k].label}">` + Object.values(ING).filter(i=>i.k===k)
+  return `<option value="" ${sel?'':'selected'}>Not on the list (describe it below)</option>` + kinds.map(k => `<optgroup label="${KINDS[k].label}">` + Object.values(ING).filter(i=>i.k===k)
     .map(i=>`<option value="${i.id}" ${i.id===sel?'selected':''}>${esc(i.n)}</option>`).join('') + '</optgroup>').join('');
 }
 
@@ -926,17 +984,18 @@ function recipeHTML(){
   const r = allRecipes().find(x=>x.id===recipeState.rid); if(!r) return '';
   const s = status(r); const h = haveSet(); const lg = S.log[r.id] || {}; const m = ui.serv;
   const lis = r.ings.map(i => {
-    const ok = i.tags.some(t=>h.has(t));
-    const which = (ok && i.tags.find(t=>h.has(t))) || i.tags[0];
+    const ok = i.tags.some(t=>h.has(t)), soft = !ok && !i.opt && i.tags.some(isStaple);
+    const which = (ok && i.tags.find(t=>h.has(t))) || (soft && i.tags.find(isStaple)) || i.tags[0];
     const others = i.tags.filter(t=>t!==which);
     const alt = others.length ? ` <small>or ${esc(others.map(lineName).join(' or '))}</small>` : '';
     const opt = i.opt ? ' <small>(optional)</small>' : '';
     const name = i.label && which===i.tags[0] ? i.label : lineName(which);
-    return `<li class="${ok||i.opt?'':'n'}"><span class="mk ${ok?'y':i.opt?'':'n'}">${ok?'✓':i.opt?'·':'✕'}</span><span class="amt">${fmtAmt(i,m)}</span><span class="nm">${esc(name)}${alt}${opt}</span></li>`;
+    return `<li class="${ok||i.opt||soft?'':'n'}"><span class="mk ${ok?'y':i.opt?'':soft?'q':'n'}">${ok?'✓':i.opt?'·':soft?'?':'✕'}</span><span class="amt">${fmtAmt(i,m)}</span><span class="nm">${esc(name)}${alt}${opt}</span></li>`;
   }).join('');
   const meta = [STYLES[r.style], GLASS[r.glass] ? GLASS[r.glass].replace(/^a (chilled |large )?/,'') : '', r.garnish ? 'Garnish: '+r.garnish : ''].filter(Boolean).map(esc).join(' · ');
-  const st = s.ready ? `<div class="status ready">You've got everything. Go on.</div>` :
-    `<div class="status miss">Missing ${esc(s.missing.map(g=>g.map(ingName).join(' or ')).join(', '))}</div>`;
+  const st = s.ready ? `<div class="status ready">You've got everything. Go on.</div>`
+    : s.pourable ? `<div class="status soft">You've got the bottles. Just grab ${esc(stapleText(s))}.</div>`
+    : `<div class="status miss">Missing ${esc(s.bottles.map(g=>g.map(ingName).join(' or ')).join(', '))}${s.staples.length?`, plus ${esc(stapleText(s))}`:''}</div>`;
   const src = r.iba ? `<a class="src" href="https://iba-world.com/iba-cocktail/${esc(r.iba)}/" target="_blank" rel="noopener">IBA official spec ↗</a>` : r.custom ? '<span class="src">Your recipe</span>' : '<span class="src">Standard bar spec</span>';
   let used = '';
   if(recipeState.made){
@@ -953,7 +1012,7 @@ function recipeHTML(){
     <p class="how">${esc(methodText(r))}</p>${r.note?`<p class="note">${esc(r.note)}</p>`:''}<p class="smeta">${src}</p>${used}
     <div class="actions">
       <button class="btn ${lg.fav?'':'ghost'}" data-act="fav">${lg.fav?'★ Favorite':'☆ Favorite'}</button>
-      <button class="btn mint" data-act="made" ${s.ready?'':'disabled'}>Made one${lg.made?` (${lg.made})`:''}</button>
+      <button class="btn mint" data-act="made" ${s.pourable?'':'disabled'}>Made one${lg.made?` (${lg.made})`:''}</button>
       ${s.missing.length?`<button class="btn coral" data-act="list-missing" style="grid-column:1/-1">Add missing to the list</button>`:''}
       ${r.custom?`<button class="btn ghost" data-act="del-recipe" style="grid-column:1/-1">Delete this recipe</button>`:''}
     </div>`;
@@ -964,17 +1023,18 @@ let bottleState = {id:null, confirm:false};
 function openBottle(id){ bottleState = {id, confirm:false}; openSheet(bottleHTML()); }
 function bottleHTML(){
   const b = S.bottles[bottleState.id]; if(!b) return head('Gone', 'That bottle is no longer in the cart.');
-  const k = kindOf(b.tag) || 'spirit'; const out = isOut(b);
+  const k = bKind(b); const out = isOut(b);
   const uses = allRecipes().filter(r => r.ings.some(i=>i.tags.includes(b.tag)));
-  const readyUses = uses.filter(r=>status(r).ready);
-  return head(esc(b.name), esc(ingName(b.tag))) +
+  const readyUses = uses.filter(r=>status(r).pourable);
+  return head(esc(b.name), esc(bWhat(b))) +
    `<div class="hero">${bottleVisual(b, true)}<div style="min-width:0">
-      <p class="smeta" style="margin:0">${readyUses.length ? `Goes into <b style="color:var(--cream)">${readyUses.length}</b> drinks you can make now` : 'Not in any drink you can make yet'}${uses.length>readyUses.length?`, and ${uses.length-readyUses.length} more you almost can.`:'.'}</p>
+      <p class="smeta" style="margin:0">${!b.tag ? (b.pending ? 'Claude is working out what this is.' : `${esc(b.what || 'Not on the list')}. No recipes call for it, so it doesn't count toward drinks.`) : readyUses.length ? `Goes into <b style="color:var(--cream)">${readyUses.length}</b> drinks you can make now` : 'Not in any drink you can make yet'}${uses.length>readyUses.length?`, and ${uses.length-readyUses.length} more you almost can.`:'.'}</p>
       <div class="btnrow" style="margin-top:10px"><button class="btn ghost small" data-act="bottle-photo">${b.photo?'Retake photo':'Add photo'}</button></div></div></div>
     <div class="field"><span class="flabel">Status</span><div class="lvlseg two" style="--c:${KINDS[k].color}">
       <button data-act="bset" data-out="0" aria-pressed="${!out}">In the cart</button><button data-act="bset" data-out="1" aria-pressed="${out}">Ran out</button></div></div>
     <div class="field"><label for="bName">Name on the label</label><input class="inp" id="bName" value="${esc(b.name)}"></div>
     <div class="field"><label for="bTag">What it is</label><select class="inp" id="bTag">${tagOptions(b.tag)}</select></div>
+    <div class="field"><label for="bDesc">${b.tag ? 'Not quite right? Pick "Not on the list" and tell Claude what it is' : 'Tell Claude what it is'}</label><input class="inp" id="bDesc" value="${esc(b.desc||'')}" placeholder="Italian bergamot liqueur, kind of like an aperitivo…" autocomplete="off"></div>
     ${k==='wine'?`<div class="field"><label for="bOpened">Opened on</label><div class="btnrow"><input class="inp" type="date" id="bOpened" value="${esc(b.opened||'')}" style="flex:1"><button class="btn ghost small" data-act="opened-today">Today</button></div></div>`:''}
     <div class="field"><label for="bNotes">Notes</label><textarea class="inp" id="bNotes" placeholder="Tasting notes, where you bought it, who gifted it…">${esc(b.notes||'')}</textarea></div>
     ${uses.length?`<div class="field"><span class="flabel">Drinks it's in</span><div class="qgrid">${uses.slice(0,16).map(r=>`<button class="qchip" data-act="open-recipe" data-rid="${esc(r.id)}" aria-pressed="${status(r).ready}" style="--c:var(--mint)">${esc(r.name)}</button>`).join('')}</div></div>`:''}
@@ -1016,7 +1076,8 @@ function openManual(pre){
   openSheet(head('Type it in') + `
     ${manualPhoto?`<div class="hero"><img class="bigph" src="${esc(manualPhoto)}" alt=""></div>`:''}
     <div class="field"><label for="mName">Name on the label</label><input class="inp" id="mName" placeholder="Rittenhouse Rye, Carpano Antica…" value="${esc(pre.name||'')}" autocomplete="off"></div>
-    <div class="field"><label for="mTag">What it is</label><select class="inp" id="mTag"><option value="">Pick one…</option>${tagOptions(pre.tag || '', true)}</select></div>
+    <div class="field"><label for="mTag">What it is</label><select class="inp" id="mTag">${tagOptions(pre.tag || '', true)}</select></div>
+    <div class="field"><label for="mDesc">Not on the list? Tell Claude what it is</label><input class="inp" id="mDesc" placeholder="Italian bergamot liqueur, kind of like an aperitivo…" value="${esc(pre.desc||'')}" autocomplete="off"></div>
     <div class="field"><label for="mNotes">Notes</label><textarea class="inp" id="mNotes" placeholder="Optional"></textarea></div>
     <div class="actions"><button class="btn ghost" data-act="manual-photo">${manualPhoto?'Change photo':'Add photo'}</button><button class="btn" data-act="manual-save">Add it</button></div>`);
 }
@@ -1047,7 +1108,7 @@ function matchBottle(name){
 }
 // what saving this row will do: new bottle, already have it, restock an "out" bottle, or pantry
 function foundState(f){
-  const tag = f.tag || guessTag(f.name);
+  const tag = foundTag(f);
   if(tag && isPantry(tag)) return (S.pantry[tag] && S.pantry[tag].have) ? 'have' : 'pantry';
   const id = matchBottle(f.name);
   if(!id) return 'new';
@@ -1100,7 +1161,7 @@ function refreshSheet(){
   if(sheetKind==='batch') $('#sheetBody').innerHTML = batchHTML();
   else if(sheetKind==='review'){
     const a = document.activeElement;
-    if(a && /^f(Name|Tag)\d+$/.test(a.id||'')){ reviewStale = true; return; }   // don't yank a field out from under the thumb
+    if(a && /^f(Name|Tag|Desc)\d+$/.test(a.id||'')){ reviewStale = true; return; }   // don't yank a field out from under the thumb
     syncFound(); $('#sheetBody').innerHTML = foundHTML(); reviewStale = false;
   }
 }
@@ -1149,16 +1210,20 @@ List every distinct bottle in the photo (spirits, liqueurs, vermouth, wine, bitt
 Read the label carefully: brand, then expression or variety (e.g. "Buffalo Trace Bourbon", "Rittenhouse Rye", "Carpano Antica Formula", "Angostura Aromatic Bitters", "Luxardo Maraschino"). Use bottle shape and colour to help, but don't invent a brand you can't read.
 For each bottle give:
 - "name": brand plus expression as printed. If unreadable, a short description like "Green bottle, unreadable label".
-- "tag": exactly one id from this list that best describes what it is, or "other":
+- "tag": one id from this list that the bottle IS, or can genuinely stand in for in classic recipes. Be strict: if a bartender would raise an eyebrow at the swap (e.g. Italicus is not Bénédictine or elderflower), use "other".
 ${ids}
+- "what": a short plain description of what it really is, 2 to 6 words (e.g. "Italian bergamot liqueur", "Turkish anise spirit").
+- "kind": one of spirit, liqueur, wine, bitters.
 - "sure": true only if you actually read the label; false if guessing.
 - "box": [x0, y0, x1, y1], the bottle's bounding box in IMAGE 1 as fractions from 0 to 1 (top-left is 0,0).
-Reply with only JSON: {"bottles":[{"name":"...","tag":"...","sure":true,"box":[0.1,0.2,0.3,0.9]}]}. No bottles: {"bottles":[]}.`;
+Reply with only JSON: {"bottles":[{"name":"...","tag":"...","what":"...","kind":"liqueur","sure":true,"box":[0.1,0.2,0.3,0.9]}]}. No bottles: {"bottles":[]}.`;
     const res = await sample.json(prompt, {images: imgs.blobs, signal: s.ctl.signal});
     if(!shots.includes(s)) return;
     const list = (res && Array.isArray(res.bottles) ? res.bottles : []).slice(0, 30);
     const fresh = list.map(x => { const name = String(x.name||'').trim().slice(0,80);
-      return {name, tag: ING[x.tag] ? x.tag : (guessTag(name) || ''), sure: x.sure !== false, photo: bottleCrop(img, x.box) || s.thumb}; });
+      const other = x.tag === 'other', what = String(x.what||'').trim().slice(0,60);
+      return {name, tag: ING[x.tag] ? x.tag : other ? '' : (guessTag(name) || ''), what: other ? what : '', kind: BOTTLE_KINDS.includes(x.kind) ? x.kind : null,
+        sure: x.sure !== false, photo: bottleCrop(img, x.box) || s.thumb}; });
     mergeFound(fresh, s.id);
     s.status = 'done'; s.n = fresh.length;
   }catch(e){
@@ -1177,7 +1242,7 @@ function resetBatch(){ shots.forEach(s => s.ctl && s.ctl.abort()); shots = []; f
 async function handlePhoto(file){
   let t = null; try{ t = await thumb(file, 360); }catch{ toast("Couldn't read that image. Try a JPEG or PNG."); return; }
   if(photoTarget==='bottle'){ const b = S.bottles[bottleState.id]; if(b){ put('bottles', bottleState.id, {...b, photo:t}); openBottle(bottleState.id); } return; }
-  if(photoTarget==='manual'){ manualPhoto = t; const n=$('#mName')?.value, g=$('#mTag')?.value; openManual({name:n, tag:g, photo:t}); return; }
+  if(photoTarget==='manual'){ manualPhoto = t; const n=$('#mName')?.value, g=$('#mTag')?.value, d=$('#mDesc')?.value; openManual({name:n, tag:g, desc:d, photo:t}); return; }
   if(sheetKind!=='batch') openBatch();
   addShots([file]);
 }
@@ -1199,7 +1264,9 @@ function foundHTML(){
       <div class="two">
         <div class="fbadges"><span class="fbadge" style="--c:${label[st[i]][1]}">${label[st[i]][0]}</span>${f.sure?'':'<span class="fbadge" style="--c:var(--coral)">Double-check</span>'}</div>
         <input class="inp" id="fName${i}" value="${esc(f.name)}" aria-label="Name">
-        <select class="inp" id="fTag${i}" aria-label="What it is"><option value="">Pick one…</option>${tagOptions(f.tag, true)}</select></div></div>`).join('')}</div>
+        <select class="inp" id="fTag${i}" aria-label="What it is">${tagOptions(f.tag, true)}</select>
+        ${f.tag ? '' : `${f.what ? `<p class="smeta" style="margin:0">Claude says: ${esc(f.what)}. Not a stand-in for anything in the recipes.</p>` : ''}
+        <input class="inp" id="fDesc${i}" value="${esc(f.desc||'')}" placeholder="${f.what ? 'Wrong? Say what it really is' : 'Not on the list? Say what it is'}" aria-label="Describe it">`}</div></div>`).join('')}</div>
     ${miss.length ? `<div class="used" style="margin-top:12px"><label class="fmiss"><button class="check ${markMissing?'on':''}" data-act="found-missing" aria-pressed="${markMissing}" aria-label="Mark the bottles I didn't spot as out">${markMissing?'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 8.5l3 3 7-7"/></svg>':''}</button>
       <span><b>Mark ${miss.length===1?'the 1 bottle':miss.length+' bottles'} I didn't spot as out</b><span class="smeta" style="display:block;margin:2px 0 0">${esc(miss.slice(0,8).map(([,b])=>b.name).join(', '))}${miss.length>8?` and ${miss.length-8} more`:''}. Only if this was the whole cart.</span></span></label></div>` : ''}
     <div class="actions"><button class="btn ghost" data-act="found-more">+ More photos</button><button class="btn" data-act="found-save" ${onN||markMissing?'':'disabled'}>${onN ? `Add ${onN}` : markMissing ? 'Update the cart' : 'Nothing ticked'}</button></div>`;
@@ -1241,6 +1308,8 @@ function settingsHTML(){
   return head('Settings') + `
     <div class="field"><span class="flabel">Measure in</span><div class="stepper" style="align-self:flex-start">${['oz','ml'].map(u=>`<button data-act="units" data-u="${u}" aria-pressed="${ui.units===u}">${u==='oz'?'Ounces':'Milliliters'}</button>`).join('')}</div></div>
     <div class="field"><span class="flabel">Sharing</span><p class="smeta" style="margin:0">${mode==='sync' ? "Your cart is saved with this page and syncs live. Share the page with your household from the Share menu and you'll all see and update the same cart, list and favorites." : "This view can't reach the synced store, so changes stay in this browser only."}</p></div>
+    <div class="field"><span class="flabel">Usually on hand</span><p class="smeta" style="margin:0 0 8px">Drinks that only need these still show up as ready, with a note to grab them. Untick anything you don't keep around.</p>
+      <div class="qgrid">${STAPLES.map(t => `<button class="qchip" data-act="staple-tog" data-t="${t}" aria-pressed="${!staplesOff().has(t)}" style="--c:var(--mint)">${esc(ingName(t))}</button>`).join('')}</div></div>
     <div class="field"><span class="flabel">Recipes</span><p class="smeta" style="margin:0">${IBA.length} official IBA cocktails (iba-world.com), ${EXTRA.length} standard bar classics, ${Object.keys(S.myrecipes).length} of your own.</p></div>
     <div class="actions"><button class="btn ${wipeArmed?'coral':'ghost'}" data-act="wipe" style="grid-column:1/-1">${wipeArmed?'Really empty everything? Tap again.':'Empty the whole cart'}</button></div>`;
 }
@@ -1265,7 +1334,9 @@ function setOut(id, out){
 }
 function today(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
 function newBottle(name, tag, extra){ return Object.assign({name, tag, out:false, at:Date.now(), opened: kindOf(tag)==='wine' ? today() : null}, extra||{}); }
-function syncFound(){ found.forEach((f,i)=>{ const n=$('#fName'+i), t=$('#fTag'+i); if(n) f.name=n.value.trim(); if(t) f.tag=t.value; }); }
+function syncFound(){ found.forEach((f,i)=>{ const n=$('#fName'+i), t=$('#fTag'+i), d=$('#fDesc'+i); if(n) f.name=n.value.trim(); if(t) f.tag=t.value; if(d) f.desc=d.value.trim(); }); }
+// the recipe tag a review row will be saved with: what was picked, else a brand guess (unless Claude or you already described it)
+const foundTag = f => f.tag || (f.what || f.desc ? '' : guessTag(f.name) || '');
 
 const ACT = {
   tab: t => { ui.tab = t.dataset.tab; saveUI(); history.replaceState(null,'','#'+ui.tab); window.scrollTo(0,0); render(); },
@@ -1284,14 +1355,16 @@ const ACT = {
   dseg: t => { ui.dseg = t.dataset.k; saveUI(); render(); },
   dstyle: t => { ui.dstyle = t.dataset.k; saveUI(); render(); },
   surprise: () => {
-    const ready = allRecipes().filter(r=>status(r).ready);
+    const ready = allRecipes().filter(r=>status(r).pourable);
     if(!ready.length){ toast('Nothing pourable yet. Stock up first.'); return; }
-    const w = ready.map(r => { const l = S.log[r.id]||{}; const recent = l.last && Date.now()-l.last < 3*864e5; return [r, (l.fav?3:1) * (recent?0.3:1)]; });
+    const w = ready.map(r => { const l = S.log[r.id]||{}; const recent = l.last && Date.now()-l.last < 3*864e5; return [r, (l.fav?3:1) * (recent?0.3:1) * (status(r).ready?1:0.7)]; });
     let x = Math.random() * w.reduce((s,[,v])=>s+v,0); let pick = w[0][0];
     for(const [r,v] of w){ x -= v; if(x<=0){ pick=r; break; } }
     openRecipe(pick.id);
     toast(['The cart has spoken.','Trust the cart.','Bold choice. The cart approves.','No take-backs.'][Math.floor(Math.random()*4)]);
   },
+  'staple-tog': t => { const off = staplesOff(); const id = t.dataset.t; off.has(id) ? off.delete(id) : off.add(id);
+    put('prefs', 'staples', {off:[...off], at:Date.now()}); sheetRefresh && sheetRefresh(); },
   serv: t => { ui.serv = +t.dataset.n; saveUI(); sheetRefresh && sheetRefresh(); },
   units: t => { ui.units = t.dataset.u; saveUI(); sheetRefresh && sheetRefresh(); },
   fav: () => { const id = recipeState.rid; const l = S.log[id]||{}; put('log', id, {...l, fav:!l.fav}); },
@@ -1316,9 +1389,10 @@ const ACT = {
       n++; });
     closeSheet(); toast(`${n} things in the cart. ${readyCount()} drinks ready.`, 'See drinks', () => ACT['goto-ready']()); },
   'manual-save': () => {
-    const name = $('#mName').value.trim(); const tag = $('#mTag').value || guessTag(name);
-    if(!name && !tag){ toast('Give it a name or pick what it is.'); return; }
-    if(!tag){ toast('Pick what it is so the recipes can find it.'); $('#mTag').focus(); return; }
+    const name = $('#mName').value.trim(), desc = $('#mDesc').value.trim(); const tag = $('#mTag').value || (desc ? '' : guessTag(name));
+    if(!name && !tag && !desc){ toast('Give it a name, pick what it is, or describe it.'); return; }
+    if(!tag){ put('bottles', uid(), newBottle(name || desc, '', {pending:true, desc, notes:$('#mNotes').value.trim(), photo:manualPhoto}));
+      closeSheet(); toast(`${name || desc} is in. Claude is working out what it is.`, 'Add another', openManual); return; }
     if(isPantry(tag)){ put('pantry', tag, {have:true, at:Date.now()}); closeSheet(); toast(`${ingName(tag)} marked as stocked.`); return; }
     put('bottles', uid(), newBottle(name || ingName(tag), tag, {notes:$('#mNotes').value.trim(), photo:manualPhoto}));
     closeSheet(); toast(`${name || ingName(tag)} is in. ${readyCount()} drinks ready.`, 'Add another', openManual);
@@ -1336,15 +1410,14 @@ const ACT = {
   'scan-cancel': () => { scanTok++; if(scanCtl) scanCtl.abort();
     if(scanMore){ scanMore = false; openSheet(foundHTML()); } else { const t = window._pendingThumb; window._pendingThumb = null; openManual({photo:t}); } },
   'found-save': () => { syncFound(); const on = found.filter(f=>f.on);
-    const unresolved = on.filter(f => !(f.tag || guessTag(f.name)));
-    if(unresolved.length){ toast(`Pick what ${unresolved.length===1?'one bottle is':unresolved.length+' bottles are'} so the recipes can find ${unresolved.length===1?'it':'them'}.`); return; }
     const miss = markMissing ? missingBottles() : [];
     let added = 0, back = 0;
-    on.forEach(f => { const tag = f.tag || guessTag(f.name);
-      if(isPantry(tag)){ put('pantry', tag, {have:true, at:Date.now()}); added++; return; }
+    on.forEach(f => { const tag = foundTag(f);
+      if(tag && isPantry(tag)){ put('pantry', tag, {have:true, at:Date.now()}); added++; return; }
       const id = matchBottle(f.name);
       if(id){ const b = S.bottles[id]; if(isOut(b)){ const nx = {...b, out:false, photo: b.photo || f.photo || null}; delete nx.level; if(kindOf(b.tag)==='wine') nx.opened = today(); put('bottles', id, nx); back++; } return; }
-      put('bottles', uid(), newBottle(f.name || ingName(tag), tag, {photo: f.photo || null})); added++; });
+      const extra = tag ? {} : (f.what && !f.desc) ? {what: f.what, kind: f.kind || 'spirit'} : {pending: true, desc: f.desc || '', kind: f.kind || null};
+      put('bottles', uid(), newBottle(f.name || f.desc || 'Mystery bottle', tag, {photo: f.photo || null, ...extra})); added++; });
     miss.forEach(([id,b]) => { const nx = {...b, out:true}; delete nx.level; put('bottles', id, nx); });
     resetBatch();
     closeSheet();
@@ -1353,8 +1426,13 @@ const ACT = {
   bset: t => { setOut(bottleState.id, t.dataset.out==='1'); $('#sheetBody').innerHTML = bottleHTML(); },
   'opened-today': () => { $('#bOpened').value = today(); },
   'bottle-save': () => { const b = S.bottles[bottleState.id]; if(!b) return;
-    put('bottles', bottleState.id, {...b, name: $('#bName').value.trim() || ingName($('#bTag').value), tag: $('#bTag').value, notes: $('#bNotes').value.trim(), opened: $('#bOpened') ? ($('#bOpened').value || null) : (b.opened||null)});
-    closeSheet(); toast('Saved.'); },
+    const tag = $('#bTag').value, desc = $('#bDesc').value.trim();
+    const redo = !tag && desc && (desc !== (b.desc||'') || b.tag);   // new description: have Claude look again
+    const nx = {...b, name: $('#bName').value.trim() || ingName(tag) || desc || b.name, tag, desc, notes: $('#bNotes').value.trim(), opened: $('#bOpened') ? ($('#bOpened').value || null) : (b.opened||null)};
+    if(tag){ nx.pending = false; delete nx.what; }
+    if(redo){ nx.pending = true; idTried.delete(bottleState.id); }
+    put('bottles', bottleState.id, nx);
+    closeSheet(); toast(redo ? 'Saved. Claude is working out what it is.' : 'Saved.'); },
   'bottle-del': t => { if(!t.dataset.sure){ bottleState.confirm = true; $('#sheetBody').innerHTML = bottleHTML(); return; }
     const b = S.bottles[bottleState.id]; del('bottles', bottleState.id); closeSheet(); toast(`${b?b.name:'Bottle'} removed.`); },
   'list-tag': t => { addToList(t.dataset.t, null, t.dataset.why) && toast(`${ingName(t.dataset.t)} is on the list.`); },
@@ -1403,7 +1481,8 @@ $('#photoIn').addEventListener('change', e => { const f = e.target.files && e.ta
 $('#camIn').addEventListener('change', e => { const f = e.target.files; if(f && f.length){ if(sheetKind!=='batch') openBatch(); addShots(f); } });
 $('#photosIn').addEventListener('change', e => { const f = e.target.files; if(f && f.length){ if(sheetKind!=='batch') openBatch(); addShots(f); } });
 document.addEventListener('input', e => { if(e.target.id==='mName'){ const g = guessTag(e.target.value); const s = $('#mTag'); if(g && s && !s.dataset.touched) s.value = g; } });
-document.addEventListener('change', e => { if(e.target.id==='mTag') e.target.dataset.touched = '1'; });
+document.addEventListener('change', e => { if(e.target.id==='mTag') e.target.dataset.touched = '1';
+  if(/^fTag\d+$/.test(e.target.id) && sheetKind==='review'){ syncFound(); $('#sheetBody').innerHTML = foundHTML(); } });
 
 (function(){
   const d = new Date(), h = d.getHours(), day = d.getDay();
