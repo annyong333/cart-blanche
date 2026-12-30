@@ -825,10 +825,12 @@ function renderCart(){
   const bottles = Object.entries(S.bottles);
   const live = bottles.filter(([,b])=>!isOut(b)).length;
   const out = outBottles().length;
+  // the ran-out filter only makes sense while something has run out; otherwise it hides every bottle
+  if(!out && ui.outOnly){ ui.outOnly = false; saveUI(); }
   $('#cartStats').innerHTML = `
     <span class="stat a"><b>${live}</b> bottles</span>
     <button class="stat b" data-act="goto-ready"><b>${readyCount()}</b> drinks ready</button>
-    <button class="stat c ${out?'':'off'}" data-act="toggle-outonly"><b>${out}</b> ran out</button>`;
+    <button class="stat c ${out?'':'off'}" data-act="toggle-outonly" aria-pressed="${ui.outOnly}" ${out?'':'disabled'}><b>${out}</b> ran out</button>`;
   const empty = bottles.length===0 && gotBottles;
   $('#cartTools').hidden = bottles.length===0;
   $('#cartEmpty').innerHTML = empty ? `<div class="empty">
@@ -841,7 +843,7 @@ function renderCart(){
 
   const kinds = ['all', ...BOTTLE_KINDS.filter(k => bottles.some(([,b])=>bKind(b)===k))];
   $('#cartChips').innerHTML = kinds.map(k=>`<button class="chip" data-act="kindf" data-k="${k}" aria-pressed="${ui.kindF===k}">${k==='all'?'Everything':KINDS[k].label}</button>`).join('')
-    + `<button class="chip" data-act="toggle-outonly" aria-pressed="${ui.outOnly}">Ran out</button>`;
+    + (out ? `<button class="chip" data-act="toggle-outonly" aria-pressed="${ui.outOnly}">Ran out</button>` : '');
 
   const q = ui.cartQ.trim().toLowerCase();
   let html = '';
@@ -864,7 +866,7 @@ function renderCart(){
     });
     html += '</div>';
   });
-  if(bottles.length && !html) html = `<p class="sub" style="margin-top:16px">${ui.outOnly ? "Nothing's run out. Well stocked." : 'Nothing matches.'}</p>`;
+  if(bottles.length && !html) html = `<p class="sub" style="margin-top:16px">${ui.outOnly ? "Nothing has run out." : 'Nothing matches.'}</p>`;
   $('#cartList').innerHTML = html;
 
   $('#pantry').innerHTML = PANTRY_KINDS.map(k => `<div class="pgroup"><p class="plabel">${KINDS[k].label}</p><div class="pchips">` +
