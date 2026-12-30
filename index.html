@@ -899,11 +899,13 @@ function filteredDrinks(seg){
   const q = ui.dQ.trim().toLowerCase();
   return allRecipes().filter(r => {
     const s = status(r);
-    if(seg==='ready' && !s.pourable) return false;
-    if(seg==='one' && (s.bottles.length!==1 || allSkipped(s.bottles[0]))) return false;
-    if(ui.dstyle==='favs' && !(S.log[r.id]||{}).fav) return false;
-    if(ui.dstyle==='iba' && !r.iba) return false;
-    if(!['all','favs','iba'].includes(ui.dstyle) && r.style!==ui.dstyle) return false;
+    if(!q){
+      if(seg==='ready' && !s.pourable) return false;
+      if(seg==='one' && (s.bottles.length!==1 || allSkipped(s.bottles[0]))) return false;
+      if(ui.dstyle==='favs' && !(S.log[r.id]||{}).fav) return false;
+      if(ui.dstyle==='iba' && !r.iba) return false;
+      if(!['all','favs','iba'].includes(ui.dstyle) && r.style!==ui.dstyle) return false;
+    }
     if(q){ const hay = (r.name+' '+r.ings.map(i=>i.tags.map(ingName).join(' ')+' '+i.label).join(' ')).toLowerCase(); if(!hay.includes(q)) return false; }
     return true;
   }).sort((a,b) => {
@@ -914,7 +916,7 @@ function filteredDrinks(seg){
 }
 function renderDrinks(){
   const all = allRecipes();
-  const nReady = all.filter(r=>status(r).pourable).length, nOne = all.filter(r=>status(r).bottles.length===1).length;
+  const nReady = all.filter(r=>status(r).pourable).length, nOne = all.filter(r=>{ const b = status(r).bottles; return b.length===1 && !allSkipped(b[0]); }).length;
   if(ui.dseg==='ready' && nReady===0 && Object.keys(S.bottles).length===0) ui.dseg='all';
   $('#drinkSeg').innerHTML = [['ready','Ready',nReady],['one','1 away',nOne],['all','Everything',all.length]]
     .map(([k,l,n])=>`<button data-act="dseg" data-k="${k}" aria-pressed="${ui.dseg===k}">${l} <b>${n}</b></button>`).join('');
@@ -923,7 +925,8 @@ function renderDrinks(){
   $('#drinkChips').innerHTML = styles.map(([k,l])=>`<button class="chip" data-act="dstyle" data-k="${k}" aria-pressed="${ui.dstyle===k}">${l}</button>`).join('');
   $('#drinkUnlock').innerHTML = ui.dseg==='one' ? unlockPanel(4, 'One bottle, more drinks') : '';
   const list = filteredDrinks(ui.dseg);
-  $('#drinkList').innerHTML = list.length ? `<div class="dlist">${list.map(drinkCard).join('')}</div>` :
+  const searching = !!ui.dQ.trim();
+  $('#drinkList').innerHTML = list.length ? (searching ? `<p class="sub" style="margin:0 0 10px">Searching all ${all.length} drinks. Ready ones first.</p>` : '') + `<div class="dlist">${list.map(drinkCard).join('')}</div>` : searching ? `<div class="empty"><h3>No drink by that name.</h3><p>Nothing in all ${all.length} recipes matches. Add it as a recipe of your own with the + button.</p></div>` :
     `<div class="empty"><h3>${ui.dseg==='ready' ? 'Dry as a bone.' : 'Nothing here.'}</h3><p>${ui.dseg==='ready' ? "Nothing's fully pourable yet. Check \"1 away\" to see what a single bottle would unlock." : 'Try a different filter or search.'}</p></div>`;
 }
 function unlockPanel(n, title){
