@@ -66,11 +66,12 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .seg button b{font-family:var(--mono);font-weight:500;opacity:.75}
 
 /* bottle rows */
-.blist{display:flex;flex-direction:column;gap:8px}
-.brow{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:center;background:var(--plum);border-radius:var(--r);padding:10px 12px 10px 8px}
+.blist{display:flex;flex-direction:column;gap:6px}
+.brow{display:grid;grid-template-columns:40px 1fr auto;gap:10px;align-items:center;background:var(--plum);border-radius:var(--r);padding:6px 10px 6px 6px}
 .brow.dead{opacity:.55}
-.bglyph{border:none;background:none;padding:0;width:52px;height:68px;display:grid;place-items:center}
-.bglyph svg{width:34px;height:68px;overflow:visible}
+.bglyph{border:none;background:none;padding:0;width:40px;height:50px;display:grid;place-items:center}
+.bglyph svg{width:25px;height:50px;overflow:visible}
+.bglyph .thumb{width:38px;height:50px;border-radius:8px}
 .bglyph.wob svg{animation:wob .5s ease}
 @keyframes wob{0%,100%{transform:rotate(0)}25%{transform:rotate(-9deg)}60%{transform:rotate(6deg)}}
 .thumb{width:48px;height:64px;border-radius:10px;object-fit:cover;border:2px solid var(--line)}
@@ -127,6 +128,8 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .dings .miss{color:var(--coral);text-decoration:line-through;text-decoration-thickness:2px}
 .dings .opt{opacity:.6}
 .dings .soft{color:var(--mint);font-style:italic}
+.uacts{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.uskip{border:none;background:none;color:var(--muted);font-size:.72rem;padding:2px 0;text-decoration:underline}
 .bsub .untagged{font-style:italic;color:var(--dim)}
 .choice{display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(120deg,var(--coral),var(--tang));color:var(--night);border-radius:20px;padding:14px 16px;margin-top:14px;border:none;width:100%;text-align:left;box-shadow:0 5px 0 rgba(0,0,0,.35)}
 .choice b{font-family:var(--display);font-weight:400;font-size:1.3rem;display:block}
@@ -251,7 +254,6 @@ textarea.inp{min-height:64px;resize:vertical}
 /* in/out toggle */
 .tog{flex:none;border:2px solid var(--mint);background:rgba(69,227,181,.16);color:var(--mint);border-radius:999px;padding:7px 12px;font-weight:800;font-size:.8rem;min-width:76px}
 .tog.out{border-color:var(--coral);background:transparent;color:var(--coral);border-style:dashed}
-.brow{grid-template-columns:52px 1fr auto}
 .lvlseg.two{grid-template-columns:1fr 1fr}
 .lvlseg.two button{font-size:.9rem;padding:10px 4px}
 .src{color:var(--dim);font-family:var(--mono);font-size:.74rem}
@@ -649,6 +651,9 @@ const bKind = b => { const k = kindOf(b.tag) || b.kind; return BOTTLE_KINDS.incl
 const bWhat = b => b.tag ? ingName(b.tag) : b.pending ? 'Figuring out what this is…' : (b.what || 'Not on the list');
 const staplesOff = () => new Set(((S.prefs.staples||{}).off)||[]);
 const isStaple = t => STAPLES.includes(t) && !staplesOff().has(t);
+// ingredients the user never wants to buy (say, Prosecco); kept out of suggestions and "1 away"
+const skipped = () => new Set(((S.prefs.skip||{}).tags)||[]);
+const allSkipped = g => g.every(t => skipped().has(t));
 const isPantry = t => { const k = kindOf(t); return !!(k && KINDS[k].pantry); };
 const isOut = b => b.out === true || b.level === 0;
 const allRecipes = () => BUILTIN.concat(Object.entries(S.myrecipes).map(([id,r])=>({...r, id:'my-'+id, _doc:id, custom:true, iba:null, ings:(r.ings||[]).map(i=>({label:'',...i}))})));
@@ -711,7 +716,7 @@ function unlocks(){
   const m = {};
   allRecipes().forEach(r => {
     const s = status(r);
-    if(s.bottles.length===1) s.bottles[0].forEach(t => { (m[t] = m[t] || []).push(r.name); });
+    if(s.bottles.length===1) s.bottles[0].forEach(t => { if(!skipped().has(t)) (m[t] = m[t] || []).push(r.name); });
   });
   return memo.un = Object.entries(m).map(([t,names])=>({t,names})).sort((a,b)=>b.names.length-a.names.length || ingName(a.t).localeCompare(ingName(b.t)));
 }
@@ -842,7 +847,7 @@ function renderCart(){
       </div></div>` : '';
 
   const kinds = ['all', ...BOTTLE_KINDS.filter(k => bottles.some(([,b])=>bKind(b)===k))];
-  $('#cartChips').innerHTML = kinds.map(k=>`<button class="chip" data-act="kindf" data-k="${k}" aria-pressed="${ui.kindF===k}">${k==='all'?'Everything':KINDS[k].label}</button>`).join('')
+  $('#cartChips').innerHTML = kinds.map(k=>`<button class="chip" data-act="kindf" data-k="${k}" aria-pressed="${ui.kindF===k}">${k==='all'?'Everything':KINDS[k].label} <small>${k==='all'?bottles.length:bottles.filter(([,b])=>bKind(b)===k).length}</small></button>`).join('')
     + (out ? `<button class="chip" data-act="toggle-outonly" aria-pressed="${ui.outOnly}">Ran out</button>` : '');
 
   const q = ui.cartQ.trim().toLowerCase();
@@ -895,7 +900,7 @@ function filteredDrinks(seg){
   return allRecipes().filter(r => {
     const s = status(r);
     if(seg==='ready' && !s.pourable) return false;
-    if(seg==='one' && s.bottles.length!==1) return false;
+    if(seg==='one' && (s.bottles.length!==1 || allSkipped(s.bottles[0]))) return false;
     if(ui.dstyle==='favs' && !(S.log[r.id]||{}).fav) return false;
     if(ui.dstyle==='iba' && !r.iba) return false;
     if(!['all','favs','iba'].includes(ui.dstyle) && r.style!==ui.dstyle) return false;
@@ -927,7 +932,7 @@ function unlockPanel(n, title){
   return `<h2 class="h2">${title}</h2><p class="sub">What a single purchase would unlock, given what you already own.</p><div class="unlock">` +
     u.map(x => `<div class="urow"><div class="unum">+${x.names.length}<small>drinks</small></div>
       <div style="min-width:0"><div class="uname">${esc(ingName(x.t))}</div><div class="uwhat">${esc(x.names.slice(0,4).join(', '))}${x.names.length>4?` +${x.names.length-4} more`:''}</div></div>
-      ${onList(x.t)?'<span class="badge">listed</span>':`<button class="btn small" data-act="list-tag" data-t="${x.t}" data-why="Unlocks ${esc(x.names.slice(0,3).join(', '))}">+ List</button>`}</div>`).join('') + '</div>';
+      <div class="uacts">${onList(x.t)?'<span class="badge">listed</span>':`<button class="btn small" data-act="list-tag" data-t="${x.t}" data-why="Unlocks ${esc(x.names.slice(0,3).join(', '))}">+ List</button>`}<button class="uskip" data-act="skip-tag" data-t="${x.t}">Not for me</button></div></div>`).join('') + '</div>';
 }
 
 function storeOf(s){ return s.tag && kindOf(s.tag) ? KINDS[kindOf(s.tag)].store : 'Wherever'; }
@@ -1030,7 +1035,7 @@ function bottleHTML(){
   const readyUses = uses.filter(r=>status(r).pourable);
   return head(esc(b.name), esc(bWhat(b))) +
    `<div class="hero">${bottleVisual(b, true)}<div style="min-width:0">
-      <p class="smeta" style="margin:0">${!b.tag ? (b.pending ? 'Claude is working out what this is.' : `${esc(b.what || 'Not on the list')}. No recipes call for it, so it doesn't count toward drinks.`) : readyUses.length ? `Goes into <b style="color:var(--cream)">${readyUses.length}</b> drinks you can make now` : 'Not in any drink you can make yet'}${uses.length>readyUses.length?`, and ${uses.length-readyUses.length} more you almost can.`:'.'}</p>
+      <p class="smeta" style="margin:0">${!b.tag ? (b.pending ? 'Claude is working out what this is.' : `${esc(b.what || 'Not on the list')}. No recipes call for it, so it doesn't count toward drinks.`) : readyUses.length ? `Goes into <b style="color:var(--cream)">${readyUses.length}</b> drinks you can make now` : 'Not in any drink you can make yet'}${!b.tag ? '' : uses.length>readyUses.length ? `${readyUses.length ? `, and you're close on ${uses.length-readyUses.length} more` : `. You're close on ${uses.length-readyUses.length}`}.` : '.'}</p>
       <div class="btnrow" style="margin-top:10px"><button class="btn ghost small" data-act="bottle-photo">${b.photo?'Retake photo':'Add photo'}</button></div></div></div>
     <div class="field"><span class="flabel">Status</span><div class="lvlseg two" style="--c:${KINDS[k].color}">
       <button data-act="bset" data-out="0" aria-pressed="${!out}">In the cart</button><button data-act="bset" data-out="1" aria-pressed="${out}">Ran out</button></div></div>
@@ -1039,7 +1044,7 @@ function bottleHTML(){
     <div class="field"><label for="bDesc">${b.tag ? 'Not quite right? Pick "Not on the list" and tell Claude what it is' : 'Tell Claude what it is'}</label><input class="inp" id="bDesc" value="${esc(b.desc||'')}" placeholder="Italian bergamot liqueur, kind of like an aperitivo…" autocomplete="off"></div>
     ${k==='wine'?`<div class="field"><label for="bOpened">Opened on</label><div class="btnrow"><input class="inp" type="date" id="bOpened" value="${esc(b.opened||'')}" style="flex:1"><button class="btn ghost small" data-act="opened-today">Today</button></div></div>`:''}
     <div class="field"><label for="bNotes">Notes</label><textarea class="inp" id="bNotes" placeholder="Tasting notes, where you bought it, who gifted it…">${esc(b.notes||'')}</textarea></div>
-    ${uses.length?`<div class="field"><span class="flabel">Drinks it's in</span><div class="qgrid">${uses.slice(0,16).map(r=>`<button class="qchip" data-act="open-recipe" data-rid="${esc(r.id)}" aria-pressed="${status(r).ready}" style="--c:var(--mint)">${esc(r.name)}</button>`).join('')}</div></div>`:''}
+    ${uses.length?`<div class="field"><span class="flabel">Drinks it's in</span><div class="qgrid">${uses.slice(0,16).map(r=>`<button class="qchip" data-act="open-recipe" data-rid="${esc(r.id)}" aria-pressed="${status(r).pourable}" style="--c:var(--mint)">${esc(r.name)}</button>`).join('')}</div></div>`:''}
     <div class="actions">
       <button class="btn" data-act="bottle-save">Save changes</button>
       <button class="btn ghost" data-act="list-bottle" data-id="${bottleState.id}">+ Shopping list</button>
@@ -1309,9 +1314,11 @@ let wipeArmed = false;
 function settingsHTML(){
   return head('Settings') + `
     <div class="field"><span class="flabel">Measure in</span><div class="stepper" style="align-self:flex-start">${['oz','ml'].map(u=>`<button data-act="units" data-u="${u}" aria-pressed="${ui.units===u}">${u==='oz'?'Ounces':'Milliliters'}</button>`).join('')}</div></div>
-    <div class="field"><span class="flabel">Sharing</span><p class="smeta" style="margin:0">${mode==='sync' ? "Your cart is saved with this page and syncs live. Share the page with your household from the Share menu and you'll all see and update the same cart, list and favorites." : "This view can't reach the synced store, so changes stay in this browser only."}</p></div>
+    <div class="field"><span class="flabel">Sharing</span><p class="smeta" style="margin:0">${mode==='sync' ? "Your cart lives on cart-blanche-chi.vercel.app and syncs live across every phone that's unlocked with your passcode. Give someone in your household the passcode and you'll all see and update the same cart, list and favorites." : "This view can't reach the synced store, so changes stay in this browser only."}</p></div>
     <div class="field"><span class="flabel">Usually on hand</span><p class="smeta" style="margin:0 0 8px">Drinks that only need these still show up as ready, with a note to grab them. Untick anything you don't keep around.</p>
       <div class="qgrid">${STAPLES.map(t => `<button class="qchip" data-act="staple-tog" data-t="${t}" aria-pressed="${!staplesOff().has(t)}" style="--c:var(--mint)">${esc(ingName(t))}</button>`).join('')}</div></div>
+    ${skipped().size ? `<div class="field"><span class="flabel">Not for me</span><p class="smeta" style="margin:0 0 8px">Never suggested as a purchase. Tap one to start suggesting it again.</p>
+      <div class="qgrid">${[...skipped()].map(t => `<button class="qchip" data-act="unskip-tag" data-t="${t}" aria-pressed="true" style="--c:var(--coral)">${esc(ingName(t))} ×</button>`).join('')}</div></div>` : ''}
     <div class="field"><span class="flabel">Recipes</span><p class="smeta" style="margin:0">${IBA.length} official IBA cocktails (iba-world.com), ${EXTRA.length} standard bar classics, ${Object.keys(S.myrecipes).length} of your own.</p></div>
     <div class="actions"><button class="btn ${wipeArmed?'coral':'ghost'}" data-act="wipe" style="grid-column:1/-1">${wipeArmed?'Really empty everything? Tap again.':'Empty the whole cart'}</button></div>`;
 }
@@ -1365,6 +1372,9 @@ const ACT = {
     openRecipe(pick.id);
     toast(['The cart has spoken.','Trust the cart.','Bold choice. The cart approves.','No take-backs.'][Math.floor(Math.random()*4)]);
   },
+  'skip-tag': t => { const sk = skipped(); sk.add(t.dataset.t); put('prefs', 'skip', {tags:[...sk], at:Date.now()});
+    toast(`Got it. No more ${ingName(t.dataset.t).toLowerCase()} suggestions. Undo in Settings.`); },
+  'unskip-tag': t => { const sk = skipped(); sk.delete(t.dataset.t); put('prefs', 'skip', {tags:[...sk], at:Date.now()}); sheetRefresh && sheetRefresh(); },
   'staple-tog': t => { const off = staplesOff(); const id = t.dataset.t; off.has(id) ? off.delete(id) : off.add(id);
     put('prefs', 'staples', {off:[...off], at:Date.now()}); sheetRefresh && sheetRefresh(); },
   serv: t => { ui.serv = +t.dataset.n; saveUI(); sheetRefresh && sheetRefresh(); },
